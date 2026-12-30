@@ -53,6 +53,49 @@ static void handle_initialize(MemoryManager *mgr) {
     }
 }
 
+static void print_allocation_diagnosis(const MemoryManager *mgr,
+                                       size_t request_size,
+                                       const char *prefix) {
+    AllocationDiagnosisReport report;
+    MemStatus status = alloc_diagnose_request(mgr, request_size, &report);
+
+    if (status != MEM_OK) {
+        printf("%s[Diagnosis unavailable] %s\n",
+               prefix, mem_status_message(status));
+        return;
+    }
+
+    switch (report.diagnosis) {
+        case ALLOC_DIAGNOSIS_INSUFFICIENT_TOTAL_MEMORY:
+            printf("%s[Diagnosis] Requested %lu KB, but only %lu KB is free. "
+                   "Additional memory required: %lu KB.\n",
+                   prefix,
+                   (unsigned long)report.requested_size,
+                   (unsigned long)report.total_free_memory,
+                   (unsigned long)(report.requested_size -
+                                   report.total_free_memory));
+            break;
+
+        case ALLOC_DIAGNOSIS_EXTERNAL_FRAGMENTATION:
+            printf("%s[Diagnosis] %lu KB is free, but the largest contiguous "
+                   "block is only %lu KB. Need %lu KB more contiguous space.\n",
+                   prefix,
+                   (unsigned long)report.total_free_memory,
+                   (unsigned long)report.largest_free_block,
+                   (unsigned long)report.additional_contiguous_needed);
+            break;
+
+        case ALLOC_DIAGNOSIS_FEASIBLE:
+            printf("%s[Diagnosis] A suitable contiguous block exists. "
+                   "The allocation failure may have another cause.\n",
+                   prefix);
+            break;
+
+        default:
+            printf("%s[Diagnosis] Unknown allocation diagnosis.\n", prefix);
+            break;
+    }
+}
 static void handle_allocate(MemoryManager *mgr) {
     if (!mgr->initialized) {
         printf("\n  [Error] %s\n", mem_status_message(MEM_ERR_NOT_INITIALIZED));
@@ -100,6 +143,9 @@ static void handle_allocate(MemoryManager *mgr) {
                alloc_strategy_name(strategy));
     } else {
         printf("  [Error] %s\n", mem_status_message(status));
+        if (status == MEM_ERR_NO_SUITABLE_BLOCK) {
+            print_allocation_diagnosis(mgr, req_size, "  ");
+        }
     }
 }
 
@@ -221,6 +267,10 @@ static bool execute_simulation_script(MemoryManager *sim_mgr,
                            name_tok,
                            (unsigned long)sz,
                            mem_status_message(st));
+
+                    if (st == MEM_ERR_NO_SUITABLE_BLOCK) {
+                        print_allocation_diagnosis(sim_mgr, sz, "      ");
+                    }
                 }
             }
             if (st == MEM_OK) {
